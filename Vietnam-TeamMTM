@@ -1,0 +1,189 @@
+-- [[ UNIVERSAL RIDE/ATTACH MENU GUI ]]
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
+
+-- Ngăn chặn trùng lặp Menu cũ nếu chạy lại script
+if CoreGui:FindFirstChild("LeoDauMenuGui") then
+    CoreGui.LeoDauMenuGui:Destroy()
+end
+
+-- Biến trạng thái
+local IsRiding = false
+local TargetPlayer = nil
+local HeightOffset = 3.5
+local RideConnection = nil
+local NoclipConnection = nil
+
+-- --- TẠO GIAO DIỆN CHUẨN (GUI) ---
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "LeoDauMenuGui"
+ScreenGui.Parent = CoreGui
+ScreenGui.ResetOnSpawn = false
+
+-- Khung Menu chính
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 250, 0, 220)
+MainFrame.Position = UDim2.new(0.5, -125, 0.4, -110)
+MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true -- Có thể giữ chuột để kéo di chuyển quanh màn hình
+MainFrame.Parent = ScreenGui
+
+-- Bo góc cho mượt
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 10)
+UICorner.Parent = MainFrame
+
+-- Tiêu đề Menu
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+Title.Text = "LEO ĐẦU TOOL v2"
+Title.TextColor3 = Color3.fromRGB(255, 215, 0) -- Màu vàng nổi bật
+Title.Font = Enum.Font.SourceSansBold
+Title.TextSize = 16
+Title.Parent = MainFrame
+local TitleCorner = Instance.new("UICorner")
+TitleCorner.CornerRadius = UDim.new(0, 10)
+TitleCorner.Parent = Title
+
+-- Ô nhập tên mục tiêu
+local TextBox = Instance.new("TextBox")
+TextBox.Size = UDim2.new(0.9, 0, 0, 35)
+TextBox.Position = UDim2.new(0.05, 0, 0.22, 0)
+TextBox.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+TextBox.Text = ""
+TextBox.PlaceholderText = "Nhập một phần tên (Để trống = gần nhất)"
+TextBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+TextBox.Font = Enum.Font.SourceSans
+TextBox.TextSize = 14
+TextBox.Parent = MainFrame
+
+-- Nút BẬT LEO ĐẦU
+local StartBtn = Instance.new("TextButton")
+StartBtn.Size = UDim2.new(0.9, 0, 0, 40)
+StartBtn.Position = UDim2.new(0.05, 0, 0.45, 0)
+StartBtn.BackgroundColor3 = Color3.fromRGB(46, 139, 87) -- Màu xanh lá
+StartBtn.Text = "BẮT ĐẦU LEO"
+StartBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+StartBtn.Font = Enum.Font.SourceSansBold
+StartBtn.TextSize = 16
+StartBtn.Parent = MainFrame
+
+-- Nút TẮT LEO ĐẦU
+local StopBtn = Instance.new("TextButton")
+StopBtn.Size = UDim2.new(0.9, 0, 0, 40)
+StopBtn.Position = UDim2.new(0.05, 0, 0.68, 0)
+StopBtn.BackgroundColor3 = Color3.fromRGB(178, 34, 34) -- Màu đỏ
+StopBtn.Text = "XUỐNG ĐẤT (STOP)"
+StopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+StopBtn.Font = Enum.Font.SourceSansBold
+StopBtn.TextSize = 16
+StopBtn.Parent = MainFrame
+
+-- Trạng thái text thông báo dưới cùng
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(1, 0, 0, 20)
+StatusLabel.Position = UDim2.new(0, 0, 0.9, 0)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Text = "Trạng thái: Đang đứng yên"
+StatusLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+StatusLabel.Font = Enum.Font.SourceSansItalic
+StatusLabel.TextSize = 12
+StatusLabel.Parent = MainFrame
+
+-- --- LOGIC XỬ LÝ CHỨC NĂNG ---
+
+-- Hàm tìm mục tiêu
+local function findTarget()
+    local text = TextBox.Text:lower()
+    if text ~= "" then
+        for _, p in pairs(Players:GetPlayers()) do
+            if p.Name:lower():find(text) and p ~= LocalPlayer then
+                return p
+            end
+        end
+    else
+        -- Tự động quét người gần nhất
+        local closestPlayer = nil
+        local shortestDistance = math.huge
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            for _, p in pairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                    local dist = (LocalPlayer.Character.HumanoidRootPart.Position - p.Character.HumanoidRootPart.Position).Magnitude
+                    if dist < shortestDistance then
+                        shortestDistance = dist
+                        closestPlayer = p
+                    end
+                end
+            end
+        end
+        return closestPlayer
+    end
+    return nil
+end
+
+-- Hàm ngắt kết nối an toàn (xuống xe)
+local function stopRiding()
+    IsRiding = false
+    TargetPlayer = nil
+    if RideConnection then RideConnection:Disconnect() RideConnection = nil end
+    if NoclipConnection then NoclipConnection:Disconnect() NoclipConnection = nil end
+    StatusLabel.Text = "Trạng thái: Đã dừng lại."
+    StatusLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+end
+
+-- Sự kiện khi bấm nút BẮT ĐẦU
+StartBtn.MouseButton1Click:Connect(function()
+    if IsRiding then stopRiding() end -- Reset loop cũ nếu có
+    
+    TargetPlayer = findTarget()
+    
+    if TargetPlayer then
+        IsRiding = true
+        StatusLabel.Text = "Đang leo đầu: " .. TargetPlayer.Name
+        StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 127)
+        
+        -- Kích hoạt NoClip để tránh lỗi kẹt vật lý
+        NoclipConnection = RunService.Stepped:Connect(function()
+            if LocalPlayer.Character then
+                for _, part in pairs(LocalPlayer.Character:GetChildren()) do
+                    if part:IsA("BasePart") then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+        
+        -- Kích hoạt Loop bám đuôi theo CFrame
+        RideConnection = RunService.Heartbeat:Connect(function()
+            local myChar = LocalPlayer.Character
+            local targetChar = TargetPlayer.Character
+            
+            if IsRiding and myChar and targetChar and targetChar:FindFirstChild("HumanoidRootPart") and myChar:FindFirstChild("HumanoidRootPart") then
+                myChar.HumanoidRootPart.CFrame = targetChar.HumanoidRootPart.CFrame * CFrame.new(0, HeightOffset, 0)
+            else
+                -- Tự tắt nếu đối phương thoát game hoặc chết
+                stopRiding()
+                StatusLabel.Text = "Mục tiêu đã biến mất hoặc chết!"
+                StatusLabel.TextColor3 = Color3.fromRGB(220, 20, 60)
+            end
+        end)
+    else
+        StatusLabel.Text = "Không tìm thấy người chơi phù hợp!"
+        StatusLabel.TextColor3 = Color3.fromRGB(220, 20, 60)
+    end
+end)
+
+-- Sự kiện khi bấm nút DỪNG
+StopBtn.MouseButton1Click:Connect(function()
+    stopRiding()
+end)
+
+-- Tự động dọn dẹp nếu người chơi chết (để không bị lỗi giao diện khi hồi sinh)
+LocalPlayer.CharacterAdded:Connect(function()
+    stopRiding()
+end)
